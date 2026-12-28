@@ -30,7 +30,7 @@ export default function AdminDashboard() {
       return null;
     }
   });
-  const [activeTab, setActiveTab] = useState("overview"); // "overview" | "events" | "tokens" | "candidates" | "jurors"
+  const [activeTab, setActiveTab] = useState("overview"); 
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(null);
   const [events, setEvents] = useState([]);
@@ -67,12 +67,12 @@ export default function AdminDashboard() {
     description: "",
     start_date: "",
     end_date: "",
-    auth_mode: "open_public" // "open_public" | "restricted_token"
+    auth_mode: "open_public" 
   });
 
   const [newCategory, setNewCategory] = useState({
     name: "",
-    vote_mode: "mixed", // "public_only" | "jury_only" | "mixed"
+    vote_mode: "mixed", 
     jury_weight: 50
   });
 
@@ -153,7 +153,7 @@ export default function AdminDashboard() {
     } catch (err) {
       console.error("Dashboard fetch error:", err);
       if (err.response?.status === 401 || err.response?.status === 403) {
-        navigate("/login");
+        navigate("/admin");
       }
     } finally {
       setLoading(false);
@@ -374,7 +374,7 @@ export default function AdminDashboard() {
     try {
       await axios.post("http://localhost:5000/api/auth/logout", {}, { withCredentials: true });
     } catch (e) {
-      // ignore
+
     }
     localStorage.removeItem("verdict_user");
     navigate("/login");
@@ -1767,9 +1767,13 @@ export default function AdminDashboard() {
               </div>
             </form>
           </div>
+
+          
         </div>
       )}
 
+      
     </div>
+    
   );
 }

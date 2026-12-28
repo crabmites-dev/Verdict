@@ -11,9 +11,7 @@ const cookieOption = {
 };
 
 const generateToken = (userId) => {
-    return jwt.sign({ id: userId }, process.env.JWT_SECRET, {
-        expiresIn: process.env.JWT_EXPIRESIN || '24h'
-    });
+    return jwt.sign({ id: userId }, process.env.JWT_SECRET, {expiresIn: process.env.JWT_EXPIRESIN || '24h'});
 };
 
 const generateResetCode = () => {
@@ -23,20 +21,45 @@ const generateResetCode = () => {
 const clientGoogle = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 export const googleLogin = async (req, res) => {
-    const { idToken } = req.body;
+    const { idToken, accessToken } = req.body;
 
-    if (!idToken) {
+    if (!idToken && !accessToken) {
         return res.status(400).json({ message: 'Le token google est requis' });
     }
 
     try {
-        const ticket = await clientGoogle.verifyIdToken({
-            idToken: idToken,
-            audience: process.env.GOOGLE_CLIENT_ID
-        });
+        let email;
+        let name;
 
-        const payload = ticket.getPayload();
-        const { email, name } = payload;
+        if (idToken) {
+            const ticket = await clientGoogle.verifyIdToken({
+                idToken: idToken,
+                audience: process.env.GOOGLE_CLIENT_ID
+            });
+            const payload = ticket.getPayload();
+            email = payload.email;
+            name = payload.name;
+        } else {
+            const tokenInfo = await clientGoogle.getTokenInfo(accessToken);
+            if (tokenInfo.aud !== process.env.GOOGLE_CLIENT_ID) {
+                return res.status(401).json({ message: 'Token Google invalide pour cette application.' });
+            }
+
+            const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                headers: { Authorization: `Bearer ${accessToken}` }
+            });
+            if (!userInfoRes.ok) {
+                return res.status(401).json({ message: 'Impossible de récupérer le profil Google.' });
+            }
+            const userInfo = await userInfoRes.json();
+            email = userInfo.email;
+            name = userInfo.name || userInfo.given_name || email.split('@')[0];
+        }
+
+        if (!email) {
+            return res.status(400).json({ message: 'Adresse e-mail Google introuvable.' });
+        }
+
         const cleanEmail = email.trim().toLowerCase();
 
         const userResult = await pool.query('SELECT id, name, email, role FROM users WHERE email = $1', [cleanEmail]);

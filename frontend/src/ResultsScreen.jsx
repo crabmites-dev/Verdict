@@ -313,7 +313,7 @@ export default function ResultsScreen() {
 
       {/* FOOTER */}
       <footer className="w-full max-w-5xl mx-auto py-6 px-6 text-center text-[11px] text-base-content/50 border-t border-base-300 flex flex-col sm:flex-row items-center justify-between gap-2">
-        <span>&copy; {new Date().getFullYear()} Verdict Voting Systems • Délibération finale certifiée</span>
+        <span>&copy; {new Date().getFullYear()} Verdict Systems Inc. Tous droits réservés</span>
         <div className="flex items-center gap-3">
         </div>
       </footer>

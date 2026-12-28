@@ -19,12 +19,14 @@ export default function Register() {
 
   const navigate = useNavigate();
 
-  // Initialisation de Google Identity Services pour inscription
+  const GOOGLE_CLIENT_ID = "517412292411-q9fr8gpn78s5ce7f1k7494tuh2gdiscv.apps.googleusercontent.com";
+
+  // Initialisation de Google Identity Services pour inscription (avec attente du chargement async)
   useEffect(() => {
-    const clientId = "517412292411-q9fr8gpn78s5ce7f1k7494tuh2gdiscv.apps.googleusercontent.com";
-    if (window.google?.accounts?.id) {
+    const initGsi = () => {
+      if (!window.google?.accounts?.id) return false;
       window.google.accounts.id.initialize({
-        client_id: clientId,
+        client_id: GOOGLE_CLIENT_ID,
         callback: async (response) => {
           try {
             setLoading(true);
@@ -46,11 +48,52 @@ export default function Register() {
           }
         }
       });
+      return true;
+    };
+
+    if (!initGsi()) {
+      const interval = setInterval(() => {
+        if (initGsi()) clearInterval(interval);
+      }, 200);
+      return () => clearInterval(interval);
     }
   }, []);
 
   const handleGoogleSignup = () => {
-    if (window.google?.accounts?.id) {
+    setError("");
+    if (window.google?.accounts?.oauth2) {
+      const tokenClient = window.google.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope: "email profile",
+        callback: async (tokenResponse) => {
+          if (tokenResponse.error || !tokenResponse.access_token) {
+            setError("Inscription Google annulée ou refusée.");
+            return;
+          }
+          try {
+            setLoading(true);
+            const res = await axios.post(
+              "http://localhost:5000/api/auth/googleLogin",
+              { accessToken: tokenResponse.access_token },
+              { withCredentials: true }
+            );
+            setSuccess("Espace créé avec succès via Google ! Redirection...");
+            localStorage.setItem("verdict_user", JSON.stringify(res.data?.user));
+            setTimeout(() => {
+              navigate("/admin");
+            }, 1000);
+          } catch (err) {
+            setError(err.response?.data?.message || "Échec de l'inscription avec Google.");
+          } finally {
+            setLoading(false);
+          }
+        },
+        error_callback: () => {
+          setError("La fenêtre d'inscription Google n'a pas pu s'ouvrir ou a été fermée.");
+        }
+      });
+      tokenClient.requestAccessToken();
+    } else if (window.google?.accounts?.id) {
       window.google.accounts.id.prompt();
     } else {
       setError("Le service Google Identity est en cours de chargement. Veuillez patienter ou réessayer.");

@@ -40,7 +40,7 @@ export const inviteJurorToEvent = async (req, res) => {
             const hash = await bcrypt.hash(generatedPassword, 10);
 
             const newUser = await pool.query(
-                "INSERT INTO users (name, email, password, role) VALUES ($1, $2, $3, 'jury') RETURNING id, name, email, role",
+                "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'jury') RETURNING id, name, email, role",
                 [name, email, hash]
             );
             jurorId = newUser.rows[0].id;
