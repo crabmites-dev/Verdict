@@ -3,7 +3,7 @@ import {Vote, Users, ShieldCheck, TrendingUp, Plus, Key, Download,
   Calendar, Clock, CheckCircle2, AlertCircle, FileSpreadsheet,
   FileText, Search, Filter, RefreshCw, Eye, LogOut, Sliders, ChevronRight, Sparkles,
   Award, Layers, Activity, Send, Copy, Check, UserPlus, Tag, ListPlus, Play,
-  Gavel, Mail, Trash2, LayoutDashboard, Menu, X, UserLock, Fingerprint
+  Gavel, Mail, Trash2, LayoutDashboard, Menu, X, UserLock, Fingerprint, Pencil
 } from "lucide-react";
 import { AreaChart, Area,
   BarChart,
@@ -54,6 +54,10 @@ export default function AdminDashboard() {
   const [showCriteriaModal, setShowCriteriaModal] = useState(false);
   const [showJurorModal, setShowJurorModal] = useState(false);
   const [lastInvitedJurorCredentials, setLastInvitedJurorCredentials] = useState(null);
+  const [submittingAction, setSubmittingAction] = useState(false);
+  const [editingCategory, setEditingCategory] = useState(null);
+  const [editingCandidate, setEditingCandidate] = useState(null);
+  const [editingCriterion, setEditingCriterion] = useState(null);
 
   const [newJuror, setNewJuror] = useState({
     name: "",
@@ -99,7 +103,7 @@ export default function AdminDashboard() {
   };
 
   // Chargement des catégories et candidats liés à un événement
-  const fetchEventStructure = async (eventId) => {
+  const fetchEventStructure = async (eventId, preferredCategoryId = null) => {
     if (!eventId) return;
     try {
       const [catsRes, candsRes] = await Promise.all([
@@ -111,8 +115,11 @@ export default function AdminDashboard() {
       setCandidates(candsRes.data?.candidates || []);
 
       if (fetchedCats.length > 0) {
-        setSelectedCategoryForCriteria(fetchedCats[0]);
-        fetchCriteria(fetchedCats[0].id);
+        const targetId = preferredCategoryId || selectedCategoryForCriteria?.id;
+        const matchedCat = targetId ? fetchedCats.find(c => c.id === targetId) : null;
+        const activeCat = matchedCat || fetchedCats[0];
+        setSelectedCategoryForCriteria(activeCat);
+        fetchCriteria(activeCat.id);
       } else {
         setSelectedCategoryForCriteria(null);
         setCriteriaList([]);
@@ -266,66 +273,157 @@ export default function AdminDashboard() {
     }
   };
 
-  // Création d'une catégorie
+  // Création ou modification d'une catégorie
   const handleCreateCategory = async (e) => {
     e.preventDefault();
-    if (!selectedEvent) return;
+    if (!selectedEvent || submittingAction) return;
+    if (!newCategory.name.trim()) {
+      showToast("error", "Veuillez saisir un nom de catégorie.");
+      return;
+    }
+    setSubmittingAction(true);
     try {
-      await axios.post("http://localhost:5000/api/jury-panel/categories", {
-        eventId: selectedEvent.id,
-        name: newCategory.name,
-        vote_mode: newCategory.vote_mode,
-        jury_weight: newCategory.jury_weight
-      }, { withCredentials: true });
-      showToast("success", `Catégorie "${newCategory.name}" créée avec succès !`);
+      if (editingCategory) {
+        await axios.put(`http://localhost:5000/api/jury-panel/categories/${editingCategory.id}`, {
+          name: newCategory.name.trim(),
+          vote_mode: newCategory.vote_mode,
+          jury_weight: newCategory.jury_weight
+        }, { withCredentials: true });
+        showToast("success", `Catégorie "${newCategory.name.trim()}" modifiée avec succès !`);
+        fetchEventStructure(selectedEvent.id, editingCategory.id);
+      } else {
+        const res = await axios.post("http://localhost:5000/api/jury-panel/categories", {
+          eventId: selectedEvent.id,
+          name: newCategory.name.trim(),
+          vote_mode: newCategory.vote_mode,
+          jury_weight: newCategory.jury_weight
+        }, { withCredentials: true });
+        showToast("success", `Catégorie "${newCategory.name.trim()}" créée avec succès !`);
+        fetchEventStructure(selectedEvent.id, res.data?.category?.id);
+      }
       setShowCategoryModal(false);
+      setEditingCategory(null);
       setNewCategory({ name: "", vote_mode: "mixed", jury_weight: 50 });
-      fetchEventStructure(selectedEvent.id);
     } catch (err) {
-      showToast("error", err.response?.data?.message || "Erreur lors de la création de la catégorie.");
+      showToast("error", err.response?.data?.message || "Erreur lors de l'enregistrement de la catégorie.");
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
-  // Création d'un candidat
+  // Suppression d'une catégorie
+  const handleDeleteCategory = async (cat) => {
+    if (!window.confirm(`Supprimer la catégorie "${cat.name}" ainsi que tous ses candidats, critères et votes associés ?`)) return;
+    try {
+      await axios.delete(`http://localhost:5000/api/jury-panel/categories/${cat.id}`, { withCredentials: true });
+      showToast("success", `Catégorie "${cat.name}" supprimée.`);
+      fetchEventStructure(selectedEvent.id);
+    } catch (err) {
+      showToast("error", err.response?.data?.message || "Erreur lors de la suppression de la catégorie.");
+    }
+  };
+
+  // Création ou modification d'un candidat
   const handleCreateCandidate = async (e) => {
     e.preventDefault();
+    if (submittingAction) return;
     if (!newCandidate.category_id) {
       showToast("error", "Veuillez sélectionner une catégorie.");
       return;
     }
+    if (!newCandidate.name.trim()) {
+      showToast("error", "Veuillez saisir le nom du candidat.");
+      return;
+    }
+    setSubmittingAction(true);
     try {
-      await axios.post("http://localhost:5000/api/jury-panel/candidates", {
-        category_id: newCandidate.category_id,
-        name: newCandidate.name,
-        photo_url: newCandidate.photo_url || null,
-        bio_program: newCandidate.bio_program || null
-      }, { withCredentials: true });
-      showToast("success", `Candidat "${newCandidate.name}" inscrit avec succès !`);
+      if (editingCandidate) {
+        await axios.put(`http://localhost:5000/api/jury-panel/candidates/${editingCandidate.candidate_id}`, {
+          category_id: newCandidate.category_id,
+          name: newCandidate.name.trim(),
+          photo_url: newCandidate.photo_url?.trim() || null,
+          bio_program: newCandidate.bio_program?.trim() || null
+        }, { withCredentials: true });
+        showToast("success", `Candidat "${newCandidate.name.trim()}" modifié avec succès !`);
+      } else {
+        await axios.post("http://localhost:5000/api/jury-panel/candidates", {
+          category_id: newCandidate.category_id,
+          name: newCandidate.name.trim(),
+          photo_url: newCandidate.photo_url?.trim() || null,
+          bio_program: newCandidate.bio_program?.trim() || null
+        }, { withCredentials: true });
+        showToast("success", `Candidat "${newCandidate.name.trim()}" inscrit avec succès !`);
+      }
       setShowCandidateModal(false);
+      setEditingCandidate(null);
       setNewCandidate({ category_id: "", name: "", photo_url: "", bio_program: "" });
       fetchEventStructure(selectedEvent.id);
     } catch (err) {
-      showToast("error", err.response?.data?.message || "Erreur lors de l'inscription du candidat.");
+      showToast("error", err.response?.data?.message || "Erreur lors de l'enregistrement du candidat.");
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
-  // Création d'un critère de notation
+  // Suppression d'un candidat
+  const handleDeleteCandidate = async (cand) => {
+    if (!window.confirm(`Supprimer le candidat "${cand.candidate_name}" ?`)) return;
+    try {
+      await axios.delete(`http://localhost:5000/api/jury-panel/candidates/${cand.candidate_id}`, { withCredentials: true });
+      showToast("success", `Candidat "${cand.candidate_name}" supprimé.`);
+      fetchEventStructure(selectedEvent.id);
+    } catch (err) {
+      showToast("error", err.response?.data?.message || "Erreur lors de la suppression du candidat.");
+    }
+  };
+
+  // Création ou modification d'un critère de notation
   const handleCreateCriterion = async (e) => {
     e.preventDefault();
+    if (submittingAction) return;
     if (!selectedCategoryForCriteria) {
       showToast("error", "Aucune catégorie sélectionnée.");
       return;
     }
+    const weightNum = parseInt(newCriterion.weight, 10);
+    const minNum = parseInt(newCriterion.min_scale, 10);
+    const maxNum = parseInt(newCriterion.max_scale, 10);
+
+    if (!newCriterion.label.trim()) {
+      showToast("error", "Veuillez saisir l'intitulé du critère.");
+      return;
+    }
+    if (isNaN(weightNum) || weightNum < 1 || weightNum > 100) {
+      showToast("error", "Le poids doit être compris entre 1% et 100%.");
+      return;
+    }
+    if (isNaN(minNum) || isNaN(maxNum) || maxNum <= minNum) {
+      showToast("error", "La note maximale doit être strictement supérieure à la note minimale.");
+      return;
+    }
+
+    setSubmittingAction(true);
     try {
-      await axios.post("http://localhost:5000/api/jury-panel/criteria", {
-        category_id: selectedCategoryForCriteria.id,
-        label: newCriterion.label,
-        weight: newCriterion.weight,
-        min_scale: newCriterion.min_scale,
-        max_scale: newCriterion.max_scale
-      }, { withCredentials: true });
-      showToast("success", `Critère "${newCriterion.label}" ajouté !`);
+      if (editingCriterion) {
+        await axios.put(`http://localhost:5000/api/jury-panel/criteria/${editingCriterion.id}`, {
+          label: newCriterion.label.trim(),
+          weight: weightNum,
+          min_scale: minNum,
+          max_scale: maxNum
+        }, { withCredentials: true });
+        showToast("success", `Critère "${newCriterion.label.trim()}" modifié !`);
+      } else {
+        await axios.post("http://localhost:5000/api/jury-panel/criteria", {
+          category_id: selectedCategoryForCriteria.id,
+          label: newCriterion.label.trim(),
+          weight: weightNum,
+          min_scale: minNum,
+          max_scale: maxNum
+        }, { withCredentials: true });
+        showToast("success", `Critère "${newCriterion.label.trim()}" ajouté !`);
+      }
       setShowCriteriaModal(false);
+      setEditingCriterion(null);
       setNewCriterion({
         category_id: "",
         label: "",
@@ -335,7 +433,21 @@ export default function AdminDashboard() {
       });
       fetchCriteria(selectedCategoryForCriteria.id);
     } catch (err) {
-      showToast("error", err.response?.data?.message || "Erreur lors de l'ajout du critère.");
+      showToast("error", err.response?.data?.message || "Erreur lors de l'enregistrement du critère.");
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  // Suppression d'un critère
+  const handleDeleteCriterion = async (crit) => {
+    if (!window.confirm(`Supprimer le critère "${crit.label}" ?`)) return;
+    try {
+      await axios.delete(`http://localhost:5000/api/jury-panel/criteria/${crit.id}`, { withCredentials: true });
+      showToast("success", `Critère "${crit.label}" supprimé.`);
+      if (selectedCategoryForCriteria) fetchCriteria(selectedCategoryForCriteria.id);
+    } catch (err) {
+      showToast("error", err.response?.data?.message || "Erreur lors de la suppression du critère.");
     }
   };
 
@@ -1037,7 +1149,11 @@ export default function AdminDashboard() {
 
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
-                  onClick={() => setShowCategoryModal(true)}
+                  onClick={() => {
+                    setEditingCategory(null);
+                    setNewCategory({ name: "", vote_mode: "mixed", jury_weight: 50 });
+                    setShowCategoryModal(true);
+                  }}
                   className="btn btn-outline btn-primary btn-sm rounded-xl font-semibold gap-1.5 normal-case"
                 >
                   <Tag className="w-4 h-4" />
@@ -1049,6 +1165,13 @@ export default function AdminDashboard() {
                       showToast("error", "Créez d'abord au moins une catégorie.");
                       return;
                     }
+                    setEditingCandidate(null);
+                    setNewCandidate({
+                      category_id: selectedCategoryForCriteria?.id || categories[0]?.id || "",
+                      name: "",
+                      photo_url: "",
+                      bio_program: ""
+                    });
                     setShowCandidateModal(true);
                   }}
                   className="btn btn-primary btn-sm rounded-xl font-semibold gap-1.5 normal-case"
@@ -1058,6 +1181,77 @@ export default function AdminDashboard() {
                 </button>
               </div>
             </div>
+
+            {/* Liste des Catégories Configurées (avec Modifier / Supprimer) */}
+            {categories.length > 0 && (
+              <div className="bg-base-100 rounded-3xl border border-base-300 shadow-xs p-5 sm:p-6">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-bold font-display flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-primary" />
+                    Catégories de Compétition ({categories.length})
+                  </h3>
+                  <span className="text-[11px] text-base-content/50">Cliquez sur une catégorie pour afficher sa grille</span>
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  {categories.map((cat) => {
+                    const isSelectedCat = selectedCategoryForCriteria?.id === cat.id;
+                    const modeLabel = cat.vote_mode === "mixed"
+                      ? `Mixte (${cat.jury_weight}% jury)`
+                      : cat.vote_mode === "jury_only"
+                        ? "100% Jury"
+                        : "100% Public";
+                    return (
+                      <div
+                        key={cat.id}
+                        className={`flex items-center gap-2 pl-3.5 pr-2 py-2 rounded-2xl border text-xs transition-all ${
+                          isSelectedCat
+                            ? "bg-primary/10 border-primary/40 text-primary"
+                            : "bg-base-200/50 border-base-300 text-base-content hover:border-primary/30"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCategoryForCriteria(cat);
+                            fetchCriteria(cat.id);
+                          }}
+                          className="text-left flex items-center gap-2 cursor-pointer"
+                        >
+                          <span className="font-bold">{cat.name}</span>
+                          <span className="text-[10px] opacity-70 font-medium">• {modeLabel}</span>
+                        </button>
+                        <div className="flex items-center gap-0.5 pl-1 border-l border-base-300/80">
+                          <button
+                            type="button"
+                            title="Modifier la catégorie"
+                            onClick={() => {
+                              setEditingCategory(cat);
+                              setNewCategory({
+                                name: cat.name,
+                                vote_mode: cat.vote_mode,
+                                jury_weight: cat.jury_weight ?? 50
+                              });
+                              setShowCategoryModal(true);
+                            }}
+                            className="btn btn-ghost btn-xs btn-square rounded-lg text-base-content/60 hover:text-primary"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Supprimer la catégorie"
+                            onClick={() => handleDeleteCategory(cat)}
+                            className="btn btn-ghost btn-xs btn-square rounded-lg text-base-content/60 hover:text-error"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Grille : Catégories & Candidats */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -1083,8 +1277,20 @@ export default function AdminDashboard() {
                       </p>
                       <button
                         onClick={() => {
-                          if (categories.length === 0) setShowCategoryModal(true);
-                          else setShowCandidateModal(true);
+                          if (categories.length === 0) {
+                            setEditingCategory(null);
+                            setNewCategory({ name: "", vote_mode: "mixed", jury_weight: 50 });
+                            setShowCategoryModal(true);
+                          } else {
+                            setEditingCandidate(null);
+                            setNewCandidate({
+                              category_id: selectedCategoryForCriteria?.id || categories[0]?.id || "",
+                              name: "",
+                              photo_url: "",
+                              bio_program: ""
+                            });
+                            setShowCandidateModal(true);
+                          }
                         }}
                         className="btn btn-primary btn-sm rounded-xl mt-4 font-semibold normal-case"
                       >
@@ -1099,14 +1305,47 @@ export default function AdminDashboard() {
                           className="p-4 rounded-2xl bg-base-200/50 border border-base-300 flex items-start gap-3.5 hover:border-primary/50 transition-colors"
                         >
                           <img
-                            src={cand.photo_url || `https://api.dicebear.com/7.x/shapes/svg?seed=${cand.candidate_name}`}
+                            src={cand.photo_url || `https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(cand.candidate_name)}`}
                             alt={cand.candidate_name}
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = `https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(cand.candidate_name)}`;
+                            }}
                             className="w-12 h-12 rounded-xl object-cover border border-base-300 shrink-0 bg-base-100"
                           />
                           <div className="flex-1 min-w-0">
-                            <span className="badge badge-xs badge-primary font-semibold mb-1">
-                              {cand.category_name}
-                            </span>
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="badge badge-xs badge-primary font-semibold mb-1">
+                                {cand.category_name}
+                              </span>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  title="Modifier le candidat"
+                                  onClick={() => {
+                                    setEditingCandidate(cand);
+                                    setNewCandidate({
+                                      category_id: String(cand.category_id),
+                                      name: cand.candidate_name,
+                                      photo_url: cand.photo_url || "",
+                                      bio_program: cand.bio_program || ""
+                                    });
+                                    setShowCandidateModal(true);
+                                  }}
+                                  className="btn btn-ghost btn-xs btn-square rounded-lg text-base-content/50 hover:text-primary"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Supprimer le candidat"
+                                  onClick={() => handleDeleteCandidate(cand)}
+                                  className="btn btn-ghost btn-xs btn-square rounded-lg text-base-content/50 hover:text-error"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
                             <h4 className="text-sm font-bold truncate text-base-content">
                               {cand.candidate_name}
                             </h4>
@@ -1134,7 +1373,17 @@ export default function AdminDashboard() {
                     </div>
                     {selectedCategoryForCriteria && (
                       <button
-                        onClick={() => setShowCriteriaModal(true)}
+                        onClick={() => {
+                          setEditingCriterion(null);
+                          setNewCriterion({
+                            category_id: "",
+                            label: "",
+                            weight: 20,
+                            min_scale: 0,
+                            max_scale: 20
+                          });
+                          setShowCriteriaModal(true);
+                        }}
                         className="btn btn-ghost btn-xs text-primary font-bold normal-case gap-1"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -1172,17 +1421,45 @@ export default function AdminDashboard() {
                     {criteriaList.map((crit) => (
                       <div
                         key={crit.id}
-                        className="p-3 rounded-xl bg-base-200/60 border border-base-300 flex items-center justify-between text-xs"
+                        className="p-3 rounded-xl bg-base-200/60 border border-base-300 flex items-center justify-between gap-2 text-xs"
                       >
-                        <div>
-                          <div className="font-bold text-base-content">{crit.label}</div>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-base-content truncate">{crit.label}</div>
                           <div className="text-[10px] text-base-content/50">
                             Barème : {crit.min_scale} à {crit.max_scale} pts
                           </div>
                         </div>
-                        <span className="badge badge-sm badge-neutral font-mono font-bold">
-                          Poids {crit.weight}%
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="badge badge-sm badge-neutral font-mono font-bold">
+                            {crit.weight}%
+                          </span>
+                          <button
+                            type="button"
+                            title="Modifier le critère"
+                            onClick={() => {
+                              setEditingCriterion(crit);
+                              setNewCriterion({
+                                category_id: selectedCategoryForCriteria?.id || "",
+                                label: crit.label,
+                                weight: crit.weight,
+                                min_scale: crit.min_scale,
+                                max_scale: crit.max_scale
+                              });
+                              setShowCriteriaModal(true);
+                            }}
+                            className="btn btn-ghost btn-xs btn-square rounded-lg text-base-content/50 hover:text-primary"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Supprimer le critère"
+                            onClick={() => handleDeleteCriterion(crit)}
+                            className="btn btn-ghost btn-xs btn-square rounded-lg text-base-content/50 hover:text-error"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
 
@@ -1411,12 +1688,14 @@ export default function AdminDashboard() {
       )}
 
       {/* ======================================================== */}
-      {/* MODAL : NOUVELLE CATÉGORIE                              */}
+      {/* MODAL : NOUVELLE / MODIFIER CATÉGORIE                    */}
       {/* ======================================================== */}
       {showCategoryModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
           <div className="bg-base-100 rounded-3xl p-6 sm:p-8 max-w-md w-full border border-base-300 shadow-2xl animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold font-display mb-1">Ajouter une Catégorie</h3>
+            <h3 className="text-lg font-bold font-display mb-1">
+              {editingCategory ? "Modifier la Catégorie" : "Ajouter une Catégorie"}
+            </h3>
             <p className="text-xs text-base-content/60 mb-5">
               Pour le scrutin : <strong>{selectedEvent?.title}</strong>
             </p>
@@ -1472,16 +1751,25 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-base-200">
                 <button
                   type="button"
-                  onClick={() => setShowCategoryModal(false)}
+                  disabled={submittingAction}
+                  onClick={() => {
+                    setShowCategoryModal(false);
+                    setEditingCategory(null);
+                  }}
                   className="btn btn-ghost btn-sm rounded-xl normal-case"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
+                  disabled={submittingAction}
                   className="btn btn-primary btn-sm rounded-xl font-semibold normal-case px-5"
                 >
-                  Créer la Catégorie
+                  {submittingAction
+                    ? "Enregistrement..."
+                    : editingCategory
+                      ? "Enregistrer"
+                      : "Créer la Catégorie"}
                 </button>
               </div>
             </form>
@@ -1490,12 +1778,14 @@ export default function AdminDashboard() {
       )}
 
       {/* ======================================================== */}
-      {/* MODAL : NOUVEAU CANDIDAT                                */}
+      {/* MODAL : NOUVEAU / MODIFIER CANDIDAT                      */}
       {/* ======================================================== */}
       {showCandidateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
           <div className="bg-base-100 rounded-3xl p-6 sm:p-8 max-w-md w-full border border-base-300 shadow-2xl animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold font-display mb-1">Inscrire un Candidat</h3>
+            <h3 className="text-lg font-bold font-display mb-1">
+              {editingCandidate ? "Modifier le Candidat" : "Inscrire un Candidat"}
+            </h3>
             <p className="text-xs text-base-content/60 mb-5">
               Associez le candidat à sa catégorie de compétition.
             </p>
@@ -1553,16 +1843,25 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-base-200">
                 <button
                   type="button"
-                  onClick={() => setShowCandidateModal(false)}
+                  disabled={submittingAction}
+                  onClick={() => {
+                    setShowCandidateModal(false);
+                    setEditingCandidate(null);
+                  }}
                   className="btn btn-ghost btn-sm rounded-xl normal-case"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
+                  disabled={submittingAction}
                   className="btn btn-primary btn-sm rounded-xl font-semibold normal-case px-5"
                 >
-                  Inscrire le Candidat
+                  {submittingAction
+                    ? "Enregistrement..."
+                    : editingCandidate
+                      ? "Enregistrer"
+                      : "Inscrire le Candidat"}
                 </button>
               </div>
             </form>
@@ -1571,12 +1870,14 @@ export default function AdminDashboard() {
       )}
 
       {/* ======================================================== */}
-      {/* MODAL : NOUVEAU CRITÈRE DU JURY                         */}
+      {/* MODAL : NOUVEAU / MODIFIER CRITÈRE DU JURY               */}
       {/* ======================================================== */}
       {showCriteriaModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
           <div className="bg-base-100 rounded-3xl p-6 sm:p-8 max-w-md w-full border border-base-300 shadow-2xl animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold font-display mb-1">Ajouter un Critère de Notation</h3>
+            <h3 className="text-lg font-bold font-display mb-1">
+              {editingCriterion ? "Modifier le Critère" : "Ajouter un Critère de Notation"}
+            </h3>
             <p className="text-xs text-base-content/60 mb-5">
               Pour la catégorie : <strong>{selectedCategoryForCriteria?.name}</strong>
             </p>
@@ -1602,7 +1903,7 @@ export default function AdminDashboard() {
                   max="100"
                   required
                   value={newCriterion.weight}
-                  onChange={(e) => setNewCriterion({ ...newCriterion, weight: parseInt(e.target.value, 10) || 10 })}
+                  onChange={(e) => setNewCriterion({ ...newCriterion, weight: e.target.value === "" ? "" : parseInt(e.target.value, 10) })}
                   className="input input-bordered w-full rounded-xl text-sm"
                 />
               </div>
@@ -1615,7 +1916,7 @@ export default function AdminDashboard() {
                     min="0"
                     required
                     value={newCriterion.min_scale}
-                    onChange={(e) => setNewCriterion({ ...newCriterion, min_scale: parseInt(e.target.value, 10) || 0 })}
+                    onChange={(e) => setNewCriterion({ ...newCriterion, min_scale: e.target.value === "" ? "" : parseInt(e.target.value, 10) })}
                     className="input input-bordered w-full rounded-xl text-sm"
                   />
                 </div>
@@ -1626,7 +1927,7 @@ export default function AdminDashboard() {
                     min="1"
                     required
                     value={newCriterion.max_scale}
-                    onChange={(e) => setNewCriterion({ ...newCriterion, max_scale: parseInt(e.target.value, 10) || 20 })}
+                    onChange={(e) => setNewCriterion({ ...newCriterion, max_scale: e.target.value === "" ? "" : parseInt(e.target.value, 10) })}
                     className="input input-bordered w-full rounded-xl text-sm"
                   />
                 </div>
@@ -1635,16 +1936,25 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-base-200">
                 <button
                   type="button"
-                  onClick={() => setShowCriteriaModal(false)}
+                  disabled={submittingAction}
+                  onClick={() => {
+                    setShowCriteriaModal(false);
+                    setEditingCriterion(null);
+                  }}
                   className="btn btn-ghost btn-sm rounded-xl normal-case"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
+                  disabled={submittingAction}
                   className="btn btn-primary btn-sm rounded-xl font-semibold normal-case px-5"
                 >
-                  Ajouter le Critère
+                  {submittingAction
+                    ? "Enregistrement..."
+                    : editingCriterion
+                      ? "Enregistrer"
+                      : "Ajouter le Critère"}
                 </button>
               </div>
             </form>

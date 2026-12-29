@@ -135,6 +135,14 @@ export const createCategorie = async (req, res) => {
     }
 
     try {
+        const dupCheck = await pool.query(
+            'SELECT id FROM categories WHERE event_id = $1 AND LOWER(name) = LOWER($2)',
+            [eventId, name]
+        );
+        if (dupCheck.rows.length > 0) {
+            return res.status(409).json({ message: `La catégorie "${name}" existe déjà pour ce scrutin.` });
+        }
+
         const juryVote = vote_mode === 'mixed' 
             ? parseInt(jury_weight, 10) 
             : (vote_mode === 'jury_only' ? 100 : 0);
@@ -150,6 +158,85 @@ export const createCategorie = async (req, res) => {
         }
         console.error('Create category error:', error);
         return res.status(500).json({ message: 'Erreur serveur lors de la création de la catégorie.' });
+    }
+};
+
+export const updateCategorie = async (req, res) => {
+    const { categoryId } = req.params;
+    const { vote_mode, jury_weight } = req.body;
+    const name = req.body.name?.trim();
+
+    if (!name || !vote_mode) {
+        return res.status(400).json({ message: 'Le nom et le mode de délibération sont obligatoires.' });
+    }
+
+    try {
+        const existing = await pool.query('SELECT id, event_id FROM categories WHERE id = $1', [categoryId]);
+        if (existing.rows.length === 0) {
+            return res.status(404).json({ message: 'Catégorie introuvable.' });
+        }
+
+        const dupCheck = await pool.query(
+            'SELECT id FROM categories WHERE event_id = $1 AND LOWER(name) = LOWER($2) AND id != $3',
+            [existing.rows[0].event_id, name, categoryId]
+        );
+        if (dupCheck.rows.length > 0) {
+            return res.status(409).json({ message: `Une autre catégorie nommée "${name}" existe déjà pour ce scrutin.` });
+        }
+
+        const juryVote = vote_mode === 'mixed'
+            ? parseInt(jury_weight, 10)
+            : (vote_mode === 'jury_only' ? 100 : 0);
+
+        const { rows } = await pool.query(
+            'UPDATE categories SET name = $1, vote_mode = $2, jury_weight = $3 WHERE id = $4 RETURNING id, event_id, name, vote_mode, jury_weight',
+            [name, vote_mode, juryVote, categoryId]
+        );
+
+        return res.status(200).json({ message: 'Catégorie mise à jour avec succès.', category: rows[0] });
+    } catch (error) {
+        console.error('Update category error:', error);
+        return res.status(500).json({ message: 'Erreur serveur lors de la modification de la catégorie.' });
+    }
+};
+
+export const deleteCategorie = async (req, res) => {
+    const { categoryId } = req.params;
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const existing = await client.query('SELECT id FROM categories WHERE id = $1', [categoryId]);
+        if (existing.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ message: 'Catégorie introuvable.' });
+        }
+
+        await client.query(
+            `DELETE FROM jury_ratings 
+             WHERE criteria_id IN (SELECT id FROM criteria WHERE category_id = $1)
+                OR candidate_id IN (SELECT id FROM candidates WHERE category_id = $1)`,
+            [categoryId]
+        );
+        await client.query(
+            `DELETE FROM public_votes 
+             WHERE category_id = $1 
+                OR candidate_id IN (SELECT id FROM candidates WHERE category_id = $1)`,
+            [categoryId]
+        );
+        await client.query('DELETE FROM criteria WHERE category_id = $1', [categoryId]);
+        await client.query('DELETE FROM candidates WHERE category_id = $1', [categoryId]);
+        await client.query('DELETE FROM categories WHERE id = $1', [categoryId]);
+
+        await client.query('COMMIT');
+        return res.status(200).json({ message: 'Catégorie et éléments associés supprimés avec succès.' });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        console.error('Delete category error:', error);
+        return res.status(500).json({ message: 'Erreur serveur lors de la suppression de la catégorie.' });
+    } finally {
+        client.release();
     }
 };
 
@@ -179,6 +266,14 @@ export const createCandidate = async (req, res) => {
     }
 
     try {
+        const dupCheck = await pool.query(
+            'SELECT id FROM candidates WHERE category_id = $1 AND LOWER(name) = LOWER($2)',
+            [category_id, name]
+        );
+        if (dupCheck.rows.length > 0) {
+            return res.status(409).json({ message: `Le candidat "${name}" existe déjà dans cette catégorie.` });
+        }
+
         const insertCandidate = 'INSERT INTO candidates (category_id, name, photo_url, bio_program) VALUES ($1, $2, $3, $4) RETURNING id, category_id, name, photo_url, bio_program, created_at';
 
         const { rows } = await pool.query(insertCandidate, [category_id, name, photo_url, bio_program]);
@@ -190,6 +285,74 @@ export const createCandidate = async (req, res) => {
         }
         console.error('Erreur lors de la création du candidat:', error);
         return res.status(500).json({ message: 'Erreur serveur' });
+    }
+};
+
+export const updateCandidate = async (req, res) => {
+    const { candidateId } = req.params;
+    const { category_id } = req.body;
+    const name = req.body.name?.trim();
+    const photo_url = req.body.photo_url?.trim() || null;
+    const bio_program = req.body.bio_program?.trim() || null;
+
+    if (!category_id || !name) {
+        return res.status(400).json({ message: 'La catégorie et le nom du candidat sont obligatoires.' });
+    }
+
+    try {
+        const existing = await pool.query('SELECT id FROM candidates WHERE id = $1', [candidateId]);
+        if (existing.rows.length === 0) {
+            return res.status(404).json({ message: 'Candidat introuvable.' });
+        }
+
+        const dupCheck = await pool.query(
+            'SELECT id FROM candidates WHERE category_id = $1 AND LOWER(name) = LOWER($2) AND id != $3',
+            [category_id, name, candidateId]
+        );
+        if (dupCheck.rows.length > 0) {
+            return res.status(409).json({ message: `Un autre candidat nommé "${name}" existe déjà dans cette catégorie.` });
+        }
+
+        const { rows } = await pool.query(
+            'UPDATE candidates SET category_id = $1, name = $2, photo_url = $3, bio_program = $4 WHERE id = $5 RETURNING id, category_id, name, photo_url, bio_program',
+            [category_id, name, photo_url, bio_program, candidateId]
+        );
+
+        return res.status(200).json({ message: 'Candidat mis à jour avec succès.', candidate: rows[0] });
+    } catch (error) {
+        if (error.code === '23503') {
+            return res.status(404).json({ message: 'La catégorie parente n\'existe pas.' });
+        }
+        console.error('Update candidate error:', error);
+        return res.status(500).json({ message: 'Erreur serveur lors de la modification du candidat.' });
+    }
+};
+
+export const deleteCandidate = async (req, res) => {
+    const { candidateId } = req.params;
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const existing = await client.query('SELECT id FROM candidates WHERE id = $1', [candidateId]);
+        if (existing.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ message: 'Candidat introuvable.' });
+        }
+
+        await client.query('DELETE FROM jury_ratings WHERE candidate_id = $1', [candidateId]);
+        await client.query('DELETE FROM public_votes WHERE candidate_id = $1', [candidateId]);
+        await client.query('DELETE FROM candidates WHERE id = $1', [candidateId]);
+
+        await client.query('COMMIT');
+        return res.status(200).json({ message: 'Candidat supprimé avec succès.' });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        console.error('Delete candidate error:', error);
+        return res.status(500).json({ message: 'Erreur serveur lors de la suppression du candidat.' });
+    } finally {
+        client.release();
     }
 };
 
