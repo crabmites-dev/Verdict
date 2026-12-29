@@ -3,7 +3,7 @@ import {Vote, Users, ShieldCheck, TrendingUp, Plus, Key, Download,
   Calendar, Clock, CheckCircle2, AlertCircle, FileSpreadsheet,
   FileText, Search, Filter, RefreshCw, Eye, LogOut, Sliders, ChevronRight, Sparkles,
   Award, Layers, Activity, Send, Copy, Check, UserPlus, Tag, ListPlus, Play,
-  Gavel, Mail, Trash2, LayoutDashboard, Menu, X, UserLock, Fingerprint, Pencil
+  Gavel, Mail, Trash2, LayoutDashboard, Menu, X, UserLock, Fingerprint, Pencil, Trophy
 } from "lucide-react";
 import { AreaChart, Area,
   BarChart,
@@ -205,11 +205,20 @@ export default function AdminDashboard() {
   // Inviter un juré
   const handleInviteJuror = async (e) => {
     e.preventDefault();
-    if (!selectedEvent) return;
+    if (!selectedEvent || submittingAction) return;
+    if (!newJuror.name.trim() || !newJuror.email.trim()) {
+      showToast("error", "Le nom et l'adresse email sont obligatoires.");
+      return;
+    }
+    setSubmittingAction(true);
     try {
       const res = await axios.post(
         `http://localhost:5000/api/jury-panel/events/${selectedEvent.id}/invite-juror`,
-        newJuror,
+        {
+          name: newJuror.name.trim(),
+          email: newJuror.email.trim(),
+          password: newJuror.password.trim()
+        },
         { withCredentials: true }
       );
       showToast("success", res.data?.message || "Juré accrédité avec succès !");
@@ -219,10 +228,13 @@ export default function AdminDashboard() {
           password: res.data.juror.initialPassword
         });
       }
+      setShowJurorModal(false);
       setNewJuror({ name: "", email: "", password: "" });
       fetchJurors(selectedEvent.id);
     } catch (err) {
       showToast("error", err.response?.data?.message || "Erreur lors de l'accréditation du juré.");
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
@@ -529,6 +541,7 @@ export default function AdminDashboard() {
     { id: "tokens", label: "Jetons d'Émargement", icon: Key },
     { id: "candidates", label: "Candidats & Critères", icon: Tag },
     { id: "jurors", label: "Collège des Jurés", icon: Gavel },
+    { id: "results", label: "Résultats", icon: Trophy },
   ];
 
   const adminDisplayName = currentUser?.name || "Administrateur";
@@ -595,6 +608,12 @@ export default function AdminDashboard() {
                 <button
                   key={item.id}
                   onClick={() => {
+                    if (item.id === "results") {
+                      const targetCatId = selectedCategoryForCriteria?.id || categories[0]?.id;
+                      navigate(targetCatId ? `/results/${targetCatId}` : "/results");
+                      setMobileMenuOpen(false);
+                      return;
+                    }
                     setActiveTab(item.id);
                     setMobileMenuOpen(false); 
                   }}
@@ -1553,13 +1572,15 @@ export default function AdminDashboard() {
                   <tbody>
                     {jurors.map((juror) => (
                       <tr key={juror.id} className="hover">
-                        <td className="font-bold text-sm flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
-                            {juror.name ? juror.name.charAt(0).toUpperCase() : "J"}
-                          </div>
-                          <div>
-                            <div>{juror.name}</div>
-                            <span className="badge badge-xs badge-neutral font-mono font-medium">JURÉ</span>
+                        <td className="font-bold text-sm">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold shrink-0">
+                              {juror.name ? juror.name.charAt(0).toUpperCase() : "J"}
+                            </div>
+                            <div>
+                              <div>{juror.name}</div>
+                              <span className="badge badge-xs badge-neutral font-mono font-medium">JURÉ</span>
+                            </div>
                           </div>
                         </td>
                         <td className="font-mono text-base-content/70">{juror.email}</td>
@@ -2063,6 +2084,7 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-base-200">
                 <button
                   type="button"
+                  disabled={submittingAction}
                   onClick={() => setShowJurorModal(false)}
                   className="btn btn-ghost btn-sm rounded-xl normal-case"
                 >
@@ -2070,9 +2092,10 @@ export default function AdminDashboard() {
                 </button>
                 <button
                   type="submit"
+                  disabled={submittingAction}
                   className="btn btn-primary btn-sm rounded-xl font-semibold normal-case px-5"
                 >
-                  Accréditer le Juré
+                  {submittingAction ? "Accréditation..." : "Accréditer le Juré"}
                 </button>
               </div>
             </form>

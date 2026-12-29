@@ -26,10 +26,12 @@ export const inviteJurorToEvent = async (req, res) => {
         // 2. Vérifier si l'utilisateur existe déjà
         const userCheck = await pool.query('SELECT id, name, email, role FROM users WHERE email = $1', [email]);
         let jurorId;
+        let jurorName = name;
         let generatedPassword = null;
 
         if (userCheck.rows.length > 0) {
             jurorId = userCheck.rows[0].id;
+            jurorName = userCheck.rows[0].name || name;
             // S'assurer que le rôle est au minimum 'jury' (sauf s'il est déjà admin)
             if (userCheck.rows[0].role !== 'admin') {
                 await pool.query("UPDATE users SET role = 'jury' WHERE id = $1", [jurorId]);
@@ -41,7 +43,7 @@ export const inviteJurorToEvent = async (req, res) => {
 
             const newUser = await pool.query(
                 "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'jury') RETURNING id, name, email, role",
-                [name, email, hash]
+                [jurorName, email, hash]
             );
             jurorId = newUser.rows[0].id;
         }
@@ -56,14 +58,14 @@ export const inviteJurorToEvent = async (req, res) => {
         const { rows, rowCount } = await pool.query(assignQuery, [eventId, jurorId]);
 
         if (rowCount === 0) {
-            return res.status(400).json({ message: "Ce juré est déjà accrédité pour ce scrutin." });
+            return res.status(409).json({ message: "Ce juré est déjà accrédité pour ce scrutin." });
         }
 
         return res.status(201).json({
             message: `Juré accrédité avec succès pour "${eventCheck.rows[0].title}".`,
             juror: {
                 id: jurorId,
-                name: name,
+                name: jurorName,
                 email: email,
                 initialPassword: generatedPassword // Renvoyé pour que l'admin puisse lui transmettre si nouveau compte
             }

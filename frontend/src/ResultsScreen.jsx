@@ -14,7 +14,8 @@ import {
   TrendingUp,
   Download,
   Share2,
-  Check
+  Check,
+  ArrowLeft
 } from "lucide-react";
 import axios from "axios";
 import { useParams, Link } from "react-router-dom";
@@ -28,6 +29,13 @@ export default function ResultsScreen() {
   const [selectedCatId, setSelectedCatId] = useState(categoryId || "1");
   const [copied, setCopied] = useState(false);
   const [message, setMessage] = useState("");
+  const currentUser = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("verdict_user")) || null;
+    } catch (e) {
+      return null;
+    }
+  })();
 
   // Récupérer les catégories actives
   const fetchPolls = async () => {
@@ -99,6 +107,12 @@ export default function ResultsScreen() {
         </div>
 
         <div className="flex items-center gap-3">
+          {currentUser?.role === "admin" && (
+            <Link to="/admin" className="btn btn-ghost btn-sm rounded-xl gap-1.5 normal-case text-xs font-semibold">
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Retour Admin</span>
+            </Link>
+          )}
           <button
             onClick={handleShare}
             className="btn btn-ghost btn-sm rounded-xl gap-1.5 normal-case text-xs font-semibold cursor-pointer"
